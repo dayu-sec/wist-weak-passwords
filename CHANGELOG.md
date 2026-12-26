@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### 新增
+
+- CI / Release 工作流（校验固定字典、打包并上传 GitHub Release）与 `scripts/verify-package.sh`；
+- MIT `LICENSE`（含 SecLists 字典来源与许可声明）。
+
 ### 变更
 
 - 字典换成成熟来源：SecLists（MIT）`Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt`

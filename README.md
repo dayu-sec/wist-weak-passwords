@@ -14,6 +14,7 @@ agentd 的 `weak-passwords` 调查启动时向网关拉取（`weak-password-dict
 | `weak-passwords.txt` | 字典正文：每行一个候选口令；按文件顺序比对（靠前的更常见） |
 | `manifest.json`（包内生成） | 包自描述：`name` / `version` / `entries` / `files{weak-passwords.txt: sha256}` / `source` |
 | `scripts/update.sh` | 从固定 commit 的 SecLists 重新生成字典并校验 sha256（`--check` 只校验不写） |
+| `scripts/verify-package.sh` | 校验打包产物：顶层目录、manifest 字段、有效条目数、字典 sha256 |
 
 字典的身份 = 文件字节的 sha256；报告与下发都按它判新旧，不另设内容版本键。
 制品自身的 `version`（包名与 `manifest.json`）随 `:poll` 响应和报告

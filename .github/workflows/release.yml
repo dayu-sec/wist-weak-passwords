@@ -1,0 +1,96 @@
+name: Release
+
+# 打 tag 即发制品（`vX.Y.Z` / `vX.Y.Z-alpha` / `vX.Y.Z-beta`）。
+# 版本取自 tag 名（去 `v`），必须与 `version.txt` 一致，否则直接失败。
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Channel vs branch（强校验）
+        # 通道约定：-alpha 从 alpha 分支、-beta 从 beta、stable 从 main。
+        # 当前仓库只有 main；stable 版本从 main 发。
+        env:
+          ALLOW_CHANNEL_MISMATCH: ${{ vars.ALLOW_CHANNEL_MISMATCH }}
+        run: |
+          set -eu
+          case "${GITHUB_REF_NAME}" in
+            *-alpha) expected=alpha ;;
+            *-beta) expected=beta ;;
+            *) expected=main ;;
+          esac
+          if git fetch --quiet origin "+refs/heads/*:refs/remotes/origin/*" 2>/dev/null \
+            && git branch -r --contains "${GITHUB_SHA}" | grep -q "origin/${expected}$"; then
+            echo "tag ${GITHUB_REF_NAME} 来自 ${expected} 分支"
+            exit 0
+          fi
+          if [ "${ALLOW_CHANNEL_MISMATCH:-false}" = "true" ]; then
+            echo "::warning::tag ${GITHUB_REF_NAME} 的提交不在 origin/${expected} 上（ALLOW_CHANNEL_MISMATCH=true，放行）"
+            exit 0
+          fi
+          echo "::error::tag ${GITHUB_REF_NAME} 必须打在 origin/${expected} 上（通道与分支不一致；tag 分支 ${GITHUB_REF}）"
+          exit 1
+
+      - name: Verify tag matches version.txt
+        run: |
+          set -eu
+          version="$(tr -d '[:space:]' < version.txt)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "${version}" != "${tag}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 version.txt（${version}）不一致"
+            exit 1
+          fi
+
+      - name: Verify pinned SecLists dictionary
+        run: ./scripts/update.sh --check
+
+      - name: Package
+        run: ./scripts/package.sh --version "${GITHUB_REF_NAME#v}" --out dist
+
+      - name: Verify package manifest and dictionary digest
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          ./scripts/verify-package.sh "dist/wist-weak-passwords-${version}.tar.gz" "${version}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wist-weak-passwords-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: [package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: wist-weak-passwords-*
+          merge-multiple: true
+
+      - name: Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
+          generate_release_notes: true
+          files: dist/*
